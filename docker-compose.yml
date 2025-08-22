@@ -1,0 +1,60 @@
+version: '3.8'
+
+services:
+  # Backend Service
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fhir-ai-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - ENVIRONMENT=development
+      - FRONTEND_URL=http://localhost:3000
+      - FLASK_ENV=development
+    networks:
+      - fhir-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    volumes:
+      # Mount source code for development (hot reload)
+      - ./backend:/app
+      - /app/__pycache__  # Exclude cache directory
+
+  # Frontend Service
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fhir-ai-frontend
+    ports:
+      - "3000:80"
+    environment:
+      - REACT_APP_API_URL=http://localhost:5000
+      - REACT_APP_ENVIRONMENT=development
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - fhir-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  fhir-network:
+    driver: bridge
+    name: fhir-ai-network
+
+volumes:
+  backend-data:
+    driver: local

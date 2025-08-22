@@ -1,8 +1,9 @@
 """
-Flask API for FHIR NLP Service
+Flask API for FHIR NLP Service - Production Ready
 Provides REST endpoints for the React frontend
 """
 
+import os
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from fhir_nlp_service import FHIRNLPService
@@ -14,7 +15,15 @@ logger = logging.getLogger(__name__)
 
 # Initialize Flask app
 app = Flask(__name__)
-CORS(app)  # Enable CORS for React frontend
+
+# Configure CORS for production
+if os.getenv('ENVIRONMENT') == 'production':
+    # In production, only allow your frontend domain
+    frontend_url = os.getenv('FRONTEND_URL', 'https://your-app.vercel.app')
+    CORS(app, origins=[frontend_url])
+else:
+    # In development, allow all origins
+    CORS(app)
 
 # Initialize FHIR NLP Service
 try:
@@ -25,6 +34,23 @@ except Exception as e:
     fhir_service = None
 
 
+@app.route('/', methods=['GET'])
+def home():
+    """Home endpoint for health checking"""
+    return jsonify({
+        'message': 'FHIR AI Assistant API',
+        'status': 'running',
+        'version': '1.0.0',
+        'endpoints': {
+            'health': '/health',
+            'query': '/query',
+            'suggestions': '/suggestions',
+            'conditions': '/conditions',
+            'stats': '/stats'
+        }
+    })
+
+
 @app.route('/health', methods=['GET'])
 def health_check():
     """Health check endpoint"""
@@ -32,6 +58,7 @@ def health_check():
         'status': 'healthy' if fhir_service else 'unhealthy',
         'service': 'FHIR NLP API',
         'version': '1.0.0',
+        'environment': os.getenv('ENVIRONMENT', 'development'),
         'fhir_service': 'connected' if fhir_service else 'disconnected'
     }
 
@@ -87,7 +114,7 @@ def get_suggestions():
     try:
         partial_query = request.args.get('q', '').lower()
 
-        # Predefined suggestions (in a real app, this could be ML-generated)
+        # Predefined suggestions
         all_suggestions = [
             "Show me all diabetic patients over 50",
             "Find female patients with hypertension",
@@ -116,7 +143,7 @@ def get_suggestions():
             filtered_suggestions = [
                 suggestion for suggestion in all_suggestions
                 if partial_query in suggestion.lower()
-            ][:8]  # Limit to 8 suggestions
+            ][:8]
         else:
             filtered_suggestions = all_suggestions[:8]
 
@@ -137,7 +164,6 @@ def get_conditions():
         if not fhir_service:
             return jsonify({'error': 'FHIR service not available'}), 503
 
-        # Get available conditions from the NLP processor
         conditions = list(fhir_service.nlp.conditions.keys())
         observations = list(fhir_service.nlp.observations.keys())
 
@@ -161,7 +187,9 @@ def get_stats():
             'supported_conditions': len(fhir_service.nlp.conditions) if fhir_service else 0,
             'supported_observations': len(fhir_service.nlp.observations) if fhir_service else 0,
             'fhir_base_url': fhir_service.fhir.base_url if fhir_service else None,
+            'environment': os.getenv('ENVIRONMENT', 'development'),
             'endpoints': [
+                '/ - API information',
                 '/health - Health check',
                 '/query - Process natural language queries',
                 '/suggestions - Get query suggestions',
@@ -182,7 +210,7 @@ def not_found(error):
     """Handle 404 errors"""
     return jsonify({
         'error': 'Endpoint not found',
-        'available_endpoints': ['/health', '/query', '/suggestions', '/conditions', '/stats']
+        'available_endpoints': ['/', '/health', '/query', '/suggestions', '/conditions', '/stats']
     }), 404
 
 
@@ -197,18 +225,19 @@ def internal_error(error):
 
 
 if __name__ == '__main__':
+    # Development server
+    port = int(os.environ.get('PORT', 5000))
+    debug = os.getenv('ENVIRONMENT', 'development') == 'development'
+
     logger.info("🚀 Starting FHIR NLP Flask API...")
-    logger.info("🔗 CORS enabled for frontend communication")
+    logger.info(f"🌍 Environment: {os.getenv('ENVIRONMENT', 'development')}")
+    logger.info(f"🔗 CORS configured for: {os.getenv('FRONTEND_URL', 'all origins (development)')}")
     logger.info("📡 Available endpoints:")
+    logger.info("   GET  / - API information")
     logger.info("   GET  /health - Health check")
     logger.info("   POST /query - Process NL queries")
     logger.info("   GET  /suggestions - Query suggestions")
     logger.info("   GET  /conditions - Medical conditions")
     logger.info("   GET  /stats - Service statistics")
 
-    # Run Flask app
-    app.run(
-        host='0.0.0.0',
-        port=5000,
-        debug=True
-    )
+    app.run(host='0.0.0.0', port=port, debug=debug)
